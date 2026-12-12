@@ -1,0 +1,17 @@
+{
+  "manifest_version": 2,
+  "name": "SpotiFixer Auto Device Select",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "auto-device-select@diveloper53.github.io"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://open.spotify.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

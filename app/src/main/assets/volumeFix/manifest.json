@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "SpotiFixer Volume Fix",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "spotifixer-volume-fix@diveloper53.github.io"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["*://open.spotify.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
