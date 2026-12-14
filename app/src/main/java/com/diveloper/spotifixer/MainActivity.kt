@@ -30,12 +30,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -54,12 +58,15 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Label
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -105,6 +112,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import com.diveloper.spotifixer.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private val Context.dataStore by preferencesDataStore(name = "data")
 private val USE_JS_ADBLOCK_KEY = booleanPreferencesKey("useJSAdblock")
@@ -145,6 +158,12 @@ data class FixerSettings(
     val useVolumeFix: Boolean = false,
     val volumeSyncMode: String = "delta",
     val volumeAnchor: Float = 0.8f
+)
+
+data class UpdateInfo(
+    val latestTag: String,
+    val releaseUrl: String,
+    val releaseNotes: String
 )
 
 fun Context.getSettings(): Flow<FixerSettings> {
@@ -714,6 +733,7 @@ fun MainScreen(
                         valueRange = 0f..1f
                     )
                 }
+
             }
         }
     }
@@ -739,6 +759,8 @@ fun MainScreen(
             }
         }
     }
+
+    UpdateModal()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -762,7 +784,7 @@ fun VolumeFixModeDropdown(
                 value = effectiveMode.label,
                 onValueChange = {},
                 readOnly = true,
-                //label = { Text("Режим грокости") },
+                //label = { Text("Режим громкости") },
                 trailingIcon = {
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                 },
@@ -784,6 +806,181 @@ fun VolumeFixModeDropdown(
                         },
                         contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                     )
+                }
+            }
+        }
+    }
+}
+
+suspend fun checkGitHubUpdate(
+    owner: String,
+    repo: String,
+    currentVersionName: String
+): UpdateInfo? = withContext(Dispatchers.IO) {
+    val cleanCurrent = currentVersionName.removePrefix("v").trim()
+    val apiUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
+
+    val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("User-Agent", repo)
+        connectTimeout = 8_000
+        readTimeout = 8_000
+    }
+
+    try {
+        if (conn.responseCode !in 200..299) return@withContext null
+
+        val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        val tagName = json.optString("tag_name", "").trim()
+        val cleanLatest = tagName.removePrefix("v")
+
+        if (cleanLatest.isBlank() || cleanLatest == cleanCurrent) {
+            return@withContext null
+        }
+
+        UpdateInfo(
+            latestTag = if (tagName.startsWith("v")) tagName else "v$tagName",
+            releaseUrl = json.optString(
+                "html_url",
+                "https://github.com/$owner/$repo/releases"
+            ),
+            releaseNotes = json.optString("body", "").trim()
+        )
+    } catch (_: Exception) {
+        null
+    } finally {
+        conn.disconnect()
+    }
+}
+
+fun openUrlInBrowser(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UpdateModal(
+    owner: String = "<ТВОЙ_НИК>",
+    repo: String = "SpotiFixer"
+) {
+    val context = LocalContext.current
+    var showSheet by remember { mutableStateOf(false) }
+    var latestVersion by remember { mutableStateOf("") }
+    var releaseNotes by remember { mutableStateOf("") }
+    var releaseUrl by remember { mutableStateOf("https://github.com/$owner/$repo/releases") }
+
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true
+    )
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        val result = withContext(Dispatchers.IO) {
+            try {
+                val apiUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
+                val json = JSONObject(URL(apiUrl).readText())
+                val tag = json.optString("tag_name").removePrefix("v")
+                val current = BuildConfig.VERSION_NAME.removePrefix("v")
+                if (tag.isNotBlank() && tag != current) {
+                    Triple(
+                        "v$tag",
+                        json.optString("body").trim(),
+                        json.optString("html_url", releaseUrl)
+                    )
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        if (result != null) {
+            latestVersion = result.first
+            releaseNotes = result.second
+            releaseUrl = result.third
+            showSheet = true
+        }
+    }
+
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = sheetState,
+            dragHandle = { BottomSheetDefaults.DragHandle() }
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    "Доступно обновление!",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    "v" + BuildConfig.VERSION_NAME.removePrefix("v") + " → " + latestVersion,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    "Spotify постоянно обновляет защиту - мы добавляем новые обходы. " +
+                            "Пожалуйста, обновите SpotiFixer, чтобы продолжать слушать музыку " +
+                            "без рекламы и получать новые функции.",
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+                Text(
+                    "Вы можете пропустить обновление, если оно застало вас в самый " +
+                            "неподходящий момент. Однако правильная работа приложения не " +
+                            "гарантируется.",
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+
+                if (releaseNotes.isNotBlank()) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp)
+                        ) {
+                            Text(
+                                "Что нового:",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(releaseNotes)
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                sheetState.hide()
+                                showSheet = false
+                            }
+                        }
+                    ) {
+                        Text("Напомнить позже")
+                    }
+
+                    Button(
+                        onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(releaseUrl)))
+                            scope.launch {
+                                sheetState.hide()
+                                showSheet = false
+                            }
+                        }
+                    ) {
+                        Text("Обновить сейчас")
+                    }
                 }
             }
         }

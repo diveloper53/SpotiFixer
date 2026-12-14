@@ -21,8 +21,21 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        release {
+            def storeFileObj = file("${rootDir}/android-signing/release.jks")
+            if (storeFileObj.exists()) {
+                storeFile storeFileObj
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             optimization {
                 enable false
             }
@@ -34,6 +47,7 @@ android {
     }
     buildFeatures {
         compose true
+        buildConfig true
     }
 }
 
