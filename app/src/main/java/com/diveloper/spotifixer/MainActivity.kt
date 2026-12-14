@@ -864,7 +864,7 @@ fun openUrlInBrowser(context: Context, url: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateModal(
-    owner: String = "<ТВОЙ_НИК>",
+    owner: String = "diveloper53",
     repo: String = "SpotiFixer"
 ) {
     val context = LocalContext.current
