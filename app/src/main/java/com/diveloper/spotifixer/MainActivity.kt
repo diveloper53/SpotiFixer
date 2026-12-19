@@ -233,19 +233,27 @@ fun MyApp(modifier: Modifier = Modifier) {
     Surface {
         when (stage) {
             Screen.SpotifyLoginCheck -> {
+                fun showMainScreen() {
+                    isLoggedIn = true
+
+                    if(
+                        canPostNotifications(context, false) &&
+                        isBatteryOptimizationIgnored(context, false) &&
+                        canDrawOverlays(context, false)
+                    ) {
+                        stage = Screen.Main
+                    } else {
+                        stage = Screen.Onboarding
+                    }
+                }
+
+                if(isEnabled) {
+                    showMainScreen()
+                }
+
                 SpotifyLoginCheck (
                     onSpotifyLoginSuccess = {
-                        isLoggedIn = true
-
-                        if(
-                            canPostNotifications(context, false) &&
-                            isBatteryOptimizationIgnored(context, false) &&
-                            canDrawOverlays(context, false)
-                        ) {
-                            stage = Screen.Main
-                        } else {
-                            stage = Screen.Onboarding
-                        }
+                        showMainScreen()
                     },
                     onSpotifyLoginRequired = {
                         isLoggedIn = false
@@ -346,45 +354,6 @@ fun canDrawOverlays(context: Context, isInPreview: Boolean): Boolean {
     }
 }
 
-fun openBatteryOptimizationSettings(context: Context) {
-    val packageName = context.packageName
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    val isIgnoring = powerManager?.isIgnoringBatteryOptimizations(packageName) ?: false
-
-    val candidates = buildList {
-        if (!isIgnoring) {
-            add(
-                Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")
-                )
-            )
-        }
-        add(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        add(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:$packageName")
-            )
-        )
-        add(Intent(Settings.ACTION_SETTINGS))
-    }
-
-    for (intent in candidates) {
-        if (context !is Activity) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            context.startActivity(intent)
-            return
-        } catch (_: ActivityNotFoundException) {
-            // Пробуем следующий экран настроек
-        } catch (_: SecurityException) {
-            // На части прошивок прямой запрос может быть запрещён — уходим на fallback
-        }
-    }
-}
-
 @Composable
 fun OnboardingScreen(
     modifier: Modifier = Modifier,
@@ -466,7 +435,10 @@ fun OnboardingScreen(
                 "Работа в фоновом режиме",
                 backgroundGranted,
                 {
-                    openBatteryOptimizationSettings(context)
+                    val intent = Intent(
+                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                    )
+                    context.startActivity(intent)
                 }
             )
             PermissionCard(
