@@ -247,19 +247,21 @@ fun MyApp(modifier: Modifier = Modifier) {
                     }
                 }
 
-                if(isEnabled) {
-                    showMainScreen()
+                LaunchedEffect(isEnabled) {
+                    if (isEnabled) showMainScreen()
                 }
 
-                SpotifyLoginCheck (
-                    onSpotifyLoginSuccess = {
-                        showMainScreen()
-                    },
-                    onSpotifyLoginRequired = {
-                        isLoggedIn = false
-                        stage = Screen.Onboarding
-                    }
-                )
+                if(!isEnabled) {
+                    SpotifyLoginCheck(
+                        onSpotifyLoginSuccess = {
+                            showMainScreen()
+                        },
+                        onSpotifyLoginRequired = {
+                            isLoggedIn = false
+                            stage = Screen.Onboarding
+                        }
+                    )
+                }
             }
             Screen.Onboarding -> {
                 OnboardingScreen(
@@ -306,12 +308,22 @@ fun SpotifyLoginCheck(
     val request = WebRequest.Builder("https://accounts.spotify.com/ru/login" +
             "?continue=https%3A%2F%2Fopen.spotify.com%2F").build()
 
-    executor.fetch(request).accept { response ->
-        if (response?.redirected == true)
-            onSpotifyLoginSuccess()
-        else
+    executor.fetch(request).accept (
+        { response ->
+            Log.d(
+                "SpotifyLoginCheck",
+                "redirected=${response?.redirected} uri=${response?.uri}"
+            )
+            if (response?.redirected == true)
+                onSpotifyLoginSuccess()
+            else
+                onSpotifyLoginRequired()
+        },
+        { error ->
+            Log.w("SpotifyLoginCheck", "fetch failed", error)
             onSpotifyLoginRequired()
-    }
+        }
+    )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
